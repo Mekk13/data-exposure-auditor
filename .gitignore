@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# real sites and documents stay local
+data/real/*
+!data/real/sites.example.csv
