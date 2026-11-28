@@ -23,7 +23,8 @@ Python (details to be firmed up as the project takes shape).
 
 ## How to run
 
-Everything uses the Python standard library (3.12), no installs needed.
+The synthetic part uses only the Python standard library (3.12). The real-data
+part also needs `pypdf` (`pip install -r requirements.txt`).
 Run these from the repo root.
 
 1. Generate the fake dataset (200 made-up documents, seed 42):
@@ -62,3 +63,31 @@ Run these from the repo root.
    ```
    python -m unittest discover -s tests -t . -v
    ```
+
+## Real data
+
+Everything under `data/real/` stays on your machine and is never committed,
+because it points to real documents.
+
+1. Make `data/real/sites.csv` in the same format as
+   `data/real/sites.example.csv` (site id, domain, institution type, city size).
+
+2. Find PDFs on those sites through the Internet Archive:
+
+   ```
+   python discover.py
+   ```
+
+   This writes `data/real/candidates.csv` with the link, the date the archive
+   first saw it, and whether that is before GDPR (25 May 2018).
+
+3. Check the pre-GDPR ones that are still online:
+
+   ```
+   python collect.py
+   ```
+
+   This takes up to 50 pre-GDPR PDFs per site, downloads each one once (with a
+   pause between requests), reads the text in memory and runs the detectors.
+   Only the 0/1 flags and the label go to `data/real/results.csv`; the files
+   and the text are never saved.
