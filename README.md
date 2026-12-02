@@ -91,3 +91,27 @@ because it points to real documents.
    pause between requests), reads the text in memory and runs the detectors.
    Only the 0/1 flags and the label go to `data/real/results.csv`; the files
    and the text are never saved.
+
+4. Make the sheet for manual checking:
+
+   ```
+   python label_sheet.py
+   ```
+
+   This picks 50 random readable documents and writes `data/real/labels.csv`
+   with their links and an empty 0/1 column per category. The detector's
+   answers are not in the sheet, so they cannot influence the labelling. Open
+   each document yourself and fill in the columns. Running it again never
+   overwrites the sheet.
+
+5. Work out the real results:
+
+   ```
+   python real_summary.py
+   ```
+
+   This writes `results/real_summary.md`: how many pre-GDPR PDFs are still
+   online and readable, the share labelled sensitive (overall, per institution
+   type and per city size, with 95% Wilson intervals), how often each category
+   appears, and, once labels are filled in, precision, recall and F1 against
+   your labels. It holds only aggregate numbers, so it is safe to commit.
