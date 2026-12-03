@@ -5,15 +5,17 @@ from datetime import date
 
 CDX = "https://web.archive.org/cdx/search/cdx"
 USER_AGENT = "data-exposure-auditor (academic research)"
+LAST_DAY_BEFORE_GDPR = "20180524"
 
 
-def cdx_query(domain: str, limit: int = 500) -> str:
+def cdx_query(domain: str, limit: int = 100000) -> str:
     params = {
         "url": f"{domain}/*",
         "output": "json",
         "filter": ["mimetype:application/pdf", "statuscode:200"],
         "collapse": "urlkey",
         "fl": "original,timestamp",
+        "to": LAST_DAY_BEFORE_GDPR,
         "limit": limit,
     }
     return CDX + "?" + urllib.parse.urlencode(params, doseq=True)
@@ -30,9 +32,9 @@ def parse_cdx(text: str) -> list:
 
 def fetch(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(request, timeout=180) as response:
         return response.read().decode("utf-8")
 
 
-def list_documents(domain: str, fetcher=fetch, limit: int = 500) -> list:
+def list_documents(domain: str, fetcher=fetch, limit: int = 100000) -> list:
     return parse_cdx(fetcher(cdx_query(domain, limit)))

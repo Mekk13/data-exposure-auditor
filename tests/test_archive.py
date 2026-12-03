@@ -20,6 +20,10 @@ class TestQuery(unittest.TestCase):
         self.assertEqual(params["collapse"], ["urlkey"])
         self.assertEqual(params["limit"], ["10"])
 
+    def test_query_only_asks_for_captures_before_gdpr(self):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(cdx_query("scoala.ro")).query)
+        self.assertEqual(params["to"], ["20180524"])
+
 
 class TestParse(unittest.TestCase):
     def test_first_seen(self):
