@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from auditor.collect import COLUMNS, audit_document, collect, pdf_text, read_rows, sample, write_rows
+from auditor.collect import COLUMNS, audit_document, collect, more, more_main, pdf_text, read_rows, sample, write_rows
 from auditor.synthetic import fake_cnp
 
 
@@ -88,3 +88,27 @@ class TestCollect(unittest.TestCase):
             saved = read_rows(path)
         self.assertEqual(list(saved[0].keys()), COLUMNS)
         self.assertEqual(saved[0]["label"], "sensitive")
+
+
+class TestMore(unittest.TestCase):
+    def test_more_skips_already_checked(self):
+        rows = [candidate(f"SC-01-D{n:03d}") for n in range(5)]
+        chosen = more(rows, [{"doc_id": "SC-01-D001"}], per_site=10)
+        self.assertEqual([row["doc_id"] for row in chosen], ["SC-01-D000", "SC-01-D002", "SC-01-D003", "SC-01-D004"])
+
+    def test_more_main_keeps_old_rows(self):
+        rows = [candidate("SC-01-D001"), candidate("SC-01-D002", url="http://scoala.ro/gone.pdf")]
+        pages = {"http://scoala.ro/a.pdf": LIST_PDF}
+        with tempfile.TemporaryDirectory() as folder:
+            candidates_path = Path(folder) / "candidates.csv"
+            results_path = Path(folder) / "results.csv"
+            with open(candidates_path, "w", newline="", encoding="utf-8") as file:
+                file.write("doc_id,site_id,institution_type,city_size,url,first_seen,pre_gdpr\n")
+                for row in rows:
+                    file.write(",".join(row[key] for key in ["doc_id", "site_id", "institution_type", "city_size",
+                                                              "url", "first_seen", "pre_gdpr"]) + "\n")
+            write_rows(collect(rows[:1], downloader=pages.get, pause=0), results_path)
+            more_main(candidates_path, results_path, downloader=pages.get, pause=0)
+            saved = read_rows(results_path)
+        self.assertEqual([row["doc_id"] for row in saved], ["SC-01-D001", "SC-01-D002"])
+        self.assertEqual([row["live"] for row in saved], ["1", "0"])

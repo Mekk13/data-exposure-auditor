@@ -20,6 +20,9 @@ KEEP = ["doc_id", "site_id", "institution_type", "city_size", "first_seen", "pre
 COLUMNS = KEEP + ["live", "has_text"] + CATEGORIES + ["label"]
 
 SAMPLE_PER_SITE = 50
+MORE_PER_SITE = 200
+MORE_SEED = 7
+SAVE_EVERY = 100
 MAX_BYTES = 20_000_000
 MIN_TEXT = 50
 PAUSE_SECONDS = 2
@@ -74,14 +77,24 @@ def audit_document(candidate: dict, downloader=download) -> dict:
     return row
 
 
-def collect(candidates: list, downloader=download, pause: float = PAUSE_SECONDS) -> list:
-    chosen = sample(candidates)
+def more(candidates: list, done: list, per_site: int = MORE_PER_SITE, seed: int = MORE_SEED) -> list:
+    checked = {row["doc_id"] for row in done}
+    return [row for row in sample(candidates, per_site, seed) if row["doc_id"] not in checked]
+
+
+def check_all(chosen: list, downloader=download, pause: float = PAUSE_SECONDS, save=None) -> list:
     results = []
     for number, candidate in enumerate(chosen, start=1):
         results.append(audit_document(candidate, downloader))
         print(f"{number}/{len(chosen)} {candidate['doc_id']}")
+        if save and number % SAVE_EVERY == 0:
+            save(results)
         time.sleep(pause)
     return results
+
+
+def collect(candidates: list, downloader=download, pause: float = PAUSE_SECONDS) -> list:
+    return check_all(sample(candidates), downloader, pause)
 
 
 def read_rows(path) -> list:
@@ -98,15 +111,30 @@ def write_rows(rows: list, path) -> None:
         writer.writerows(rows)
 
 
-def main(candidates_path=CANDIDATES, results_path=RESULTS) -> list:
-    results = collect(read_rows(candidates_path))
-    write_rows(results, results_path)
+def report(results: list, results_path) -> None:
     labels = Counter(row["label"] for row in results)
-    live = sum(row["live"] for row in results)
-    with_text = sum(row["has_text"] for row in results)
+    live = sum(int(row["live"]) for row in results)
+    with_text = sum(int(row["has_text"]) for row in results)
     print(f"checked {len(results)} pre-GDPR pdfs: {live} still live, {with_text} with text -> {results_path}")
     for name in ["sensitive", "ordinary", "none"]:
         print(f"  {name}: {labels[name]}")
+
+
+def main(candidates_path=CANDIDATES, results_path=RESULTS) -> list:
+    results = collect(read_rows(candidates_path))
+    write_rows(results, results_path)
+    report(results, results_path)
+    return results
+
+
+def more_main(candidates_path=CANDIDATES, results_path=RESULTS, downloader=download, pause=PAUSE_SECONDS) -> list:
+    done = read_rows(results_path)
+    chosen = more(read_rows(candidates_path), done)
+    print(f"{len(done)} already checked, checking {len(chosen)} more")
+    new = check_all(chosen, downloader, pause, save=lambda rows: write_rows(done + rows, results_path))
+    results = done + new
+    write_rows(results, results_path)
+    report(results, results_path)
     return results
 
 
