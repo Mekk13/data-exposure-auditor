@@ -92,6 +92,15 @@ because it points to real documents.
    Only the 0/1 flags and the label go to `data/real/results.csv`; the files
    and the text are never saved.
 
+   To check more documents later without redoing the ones already checked:
+
+   ```
+   python collect.py more
+   ```
+
+   This adds up to 200 more pre-GDPR PDFs per site to the same results file and
+   saves every 100 documents.
+
 4. Make the sheet for manual checking:
 
    ```
@@ -104,6 +113,20 @@ because it points to real documents.
    each document yourself and fill in the columns. Running it again never
    overwrites the sheet.
 
+   Two extra sheets help where the random one has too few hits:
+
+   ```
+   python label_sheet.py targeted
+   python label_sheet.py cnp
+   ```
+
+   `targeted` writes `data/real/labels_targeted.csv` with up to 15 documents the
+   auditor marked sensitive and up to 15 whose link looks like a list of people
+   (results, admissions, olympiads), skipping the ones already in `labels.csv`.
+   Only precision is meaningful on this sheet. `cnp` writes
+   `data/real/labels_cnp.csv` with every document flagged with a CNP, so each one
+   can be confirmed by hand.
+
 5. Work out the real results:
 
    ```
@@ -114,4 +137,5 @@ because it points to real documents.
    online and readable, the share labelled sensitive (overall, per institution
    type and per city size, with 95% Wilson intervals), how often each category
    appears, and, once labels are filled in, precision, recall and F1 against
-   your labels. It holds only aggregate numbers, so it is safe to commit.
+   your labels, the same check on the targeted sheet, and how many flagged CNPs
+   were confirmed. It holds only aggregate numbers, so it is safe to commit.

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from auditor.classify import CATEGORIES
-from auditor.label_sheet import COLUMNS, main as sheet_main, make_sheet, write_sheet
+from auditor.label_sheet import COLUMNS, looks_like_list, main as sheet_main, make_cnp_sheet, make_sheet, make_targeted_sheet, write_sheet
 from auditor.real_summary import build_summary, coverage_table, finished_labels
 
 
@@ -42,7 +42,40 @@ class TestSheet(unittest.TestCase):
             self.assertEqual(sheet.read_text(encoding="utf-8"), "my labels")
 
 
+class TestTargetedSheet(unittest.TestCase):
+    def test_list_words_in_link(self):
+        self.assertTrue(looks_like_list("http://site.ro/Rezultate_Olimpiada.pdf"))
+        self.assertFalse(looks_like_list("http://site.ro/declaratie.pdf"))
+
+    def test_takes_flagged_and_lists_but_skips_already_labelled(self):
+        results = RESULTS + [result("SC-01-D005"), result("SC-01-D006")]
+        candidates = CANDIDATES + [{"doc_id": "SC-01-D005", "url": "http://site.ro/rezultate.pdf"},
+                                   {"doc_id": "SC-01-D006", "url": "http://site.ro/buget.pdf"}]
+        rows = make_targeted_sheet(results, candidates, skip={"SC-01-D002"})
+        self.assertEqual([row["doc_id"] for row in rows], ["SC-01-D001", "SC-01-D005"])
+        self.assertTrue(all(row[category] == "" for row in rows for category in CATEGORIES))
+
+    def test_skipped_flagged_document_is_left_out(self):
+        rows = make_targeted_sheet(RESULTS, CANDIDATES, skip={"SC-01-D001"})
+        self.assertEqual(rows, [])
+
+
+class TestCnpSheet(unittest.TestCase):
+    def test_only_cnp_flagged_documents(self):
+        rows = make_cnp_sheet(RESULTS, CANDIDATES)
+        self.assertEqual(rows, [{"doc_id": "SC-01-D001", "url": "http://site.ro/SC-01-D001.pdf", "cnp": ""}])
+
+
 class TestSummary(unittest.TestCase):
+    def test_cnp_check_counts(self):
+        checked = [{"doc_id": "A", "cnp": "1"}, {"doc_id": "B", "cnp": "0"}]
+        summary = build_summary(RESULTS, [], [], checked)
+        self.assertIn("| 2 | 1 |", summary)
+
+    def test_unfinished_cnp_check_is_skipped(self):
+        summary = build_summary(RESULTS, [], [], [{"doc_id": "A", "cnp": ""}])
+        self.assertNotIn("CNP check", summary)
+
     def test_coverage_counts(self):
         lines = coverage_table(RESULTS)
         self.assertIn("| still online | 4 | 5 |", lines[2])
@@ -67,6 +100,13 @@ class TestSummary(unittest.TestCase):
         self.assertIn("## Detector check on 2 manually labelled documents", summary)
         self.assertIn("| cnp | 1 | 0 | 0 | 1.000 | 1.000 | 1.000 |", summary)
         self.assertIn("| names | 1 | 1 | 0 | 0.500 | 1.000 | 0.667 |", summary)
+
+    def test_targeted_check_is_separate(self):
+        targeted = [{"doc_id": "SC-01-D001"} | {category: "0" for category in CATEGORIES}]
+        summary = build_summary(RESULTS, [], targeted)
+        self.assertNotIn("manually labelled", summary)
+        self.assertIn("## Detector check on 1 targeted documents", summary)
+        self.assertIn("| cnp | 0 | 1 | 0 |", summary)
 
     def test_sheet_columns(self):
         self.assertEqual(COLUMNS, ["doc_id", "url"] + CATEGORIES)
