@@ -1,0 +1,446 @@
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{xurl}
+
+\begin{document}
+
+\title{Still Online: Personal Data in Pre-GDPR Documents on Romanian Institutional Websites}
+
+\author*[1]{\fnm{Maria} \sur{Suciu}}\email{maria.alexia.suciu@stud.ubbcluj.ro}
+\affil*[1]{\orgdiv{Faculty of Mathematics and Computer Science}, \orgname{Babeș-Bolyai University}, \orgaddress{\city{Cluj-Napoca}, \country{Romania}}}
+\abstract{Romanian public institutions have published documents with personal data on their websites for many years, many of them before the General Data Protection Regulation (GDPR) came into force. GDPR requires that personal data be kept only as long as needed, so these old documents should have been reviewed and removed. This article measures whether that happened. We propose a count-only audit: documents are found through the Internet Archive, checked against the live website, and analysed by six lightweight detectors for Romanian personal data, including a national identification number (CNP) detector with full checksum validation. Only yes/no labels are kept, never the data itself. Of 4,867 pre-GDPR PDF files from 48 websites in five Romanian cities, 27.4\% (95\% CI 26.2--28.7\%) are still online, and on town hall websites almost half (47.6\%). Most of the readable ones still contain personal data, such as lists of students with their results, contact details of student council members, and names and addresses of building permit applicants. The CNP detector was exact on synthetic data and its only real detection was confirmed. Keyword detectors, by contrast, failed on real documents: the automated share of sensitive documents was 22.1\%, but none of 24 health detections checked by hand was correct, so confirmed sensitive data was rare. The results show that cleanup of old publications is widely missing, and that automated exposure measurements must be validated by hand before they are reported.}
+
+\keywords{personal data exposure, GDPR, privacy measurement, public sector websites, data detection}
+
+\maketitle
+
+\noindent\textbf{ACM CCS 2012:} Security and privacy $\rightarrow$ Privacy protections; Social and professional topics $\rightarrow$ Privacy policies; Information systems $\rightarrow$ Web mining; Computing methodologies $\rightarrow$ Information extraction.
+
+\noindent\textbf{AMS MSC 2020:} 68P27 (Privacy of data); 68M25 (Computer security); 62F25 (Confidence regions).
+
+\section{Introduction}\label{sec:intro}
+
+Public institutions publish many documents on their websites: class lists and exam results, decisions of local councils, lists of people who receive social benefits, and hospital announcements. Many of these documents contain personal data, such as names, birth dates and contact details, and some contain national identification numbers or information about a person's health. Once such a document is online and indexed, it can stay reachable for years after it stopped being useful.
+
+The General Data Protection Regulation (GDPR) applies since 25 May 2018. It requires that personal data be kept only as long as needed, and it gives health data special protection. Keeping a document online is itself a form of processing, so documents published before GDPR are covered by it for as long as they stay accessible. In Romania, health data and the national identification number (CNP) were already restricted before GDPR, under Law 677/2001. Institutions were therefore expected not only to change how they publish, but also to review what they had already published. Whether this review happened has not been measured.
+
+Previous studies show that personal data exposed on public websites is a real and large problem. Sivakorn et al.~\cite{sivakorn} found over 1.2 million Thai national ID numbers in documents indexed by search engines, mostly on government websites, and many of them on old websites that nobody maintained anymore. Other studies counted e-mail addresses exposed on university websites~\cite{cho} or classified web pages by GDPR sensitive topic~\cite{matic}. None of them looks specifically at documents published before GDPR, none grades how sensitive a document is, and most do not report how accurate their detection is. Studies that collect the exposed data also create a second copy of it, which is a privacy risk in itself.
+
+This article proposes a count-only audit of pre-GDPR documents that are still online on Romanian institutional websites. Documents are found through the Internet Archive, which also gives the date each one was first seen, and are then checked on the live website. Six detectors look for personal data, and each document is graded as \emph{sensitive} (it contains a CNP or health data), \emph{ordinary} (it contains other personal data) or \emph{none}. Only these labels are kept; the documents and the values found in them are never stored.
+
+The article answers three research questions:
+\begin{itemize}
+  \item \textbf{RQ1.} Among pre-GDPR documents that are still online and contain personal data, what share contains sensitive data?
+  \item \textbf{RQ2.} How accurately can simple, explainable detectors find Romanian personal data in such documents?
+  \item \textbf{RQ3.} Does the share of sensitive documents differ between institution types and city sizes?
+\end{itemize}
+
+The contributions are:
+\begin{itemize}
+  \item a formal model of the audit, with a per-document sensitivity grade based on the GDPR categories;
+  \item detectors for Romanian personal data, including a CNP detector with full structural validation, evaluated with precision, recall and F1 on synthetic and on real data;
+  \item a synthetic dataset with difficult cases and decoys, which makes the evaluation reproducible;
+  \item a collection pipeline that measures exposure without keeping a copy of the exposed data;
+  \item a first measurement of how many pre-GDPR documents are still online on Romanian institutional websites, and what they contain.
+\end{itemize}
+
+Section~\ref{sec:related} reviews related work. Section~\ref{sec:approach} presents the approach and its formal model. Section~\ref{sec:validation} describes the experiments on synthetic and real data. Section~\ref{sec:results} discusses the results, and Section~\ref{sec:conclusion} concludes.
+
+\section{Related Work}\label{sec:related}
+
+This section covers four groups of related work: studies that measure exposed data on the web, methods that detect personal data automatically, work on data persistence and the effect of GDPR, and the ethical and legal side of automated data collection.
+
+\subsection{Discovering and measuring exposed data}
+
+The closest work is that of Sivakorn et al.~\cite{sivakorn}, who measured the exposure of Thai national ID numbers on the web. They queried Google and Bing with ID-related keywords and file type filters (PDF, Excel and Word), extracted the text of the results, using OCR for scanned files, and validated candidate numbers with a format, checksum and prefix check. They found over 1.2 million unique IDs, about 2\% of the Thai population, mostly on government and local government websites and mostly in spreadsheets. The IDs often appeared together with addresses, phone numbers and health or disability information. The authors note that many records came from old websites that were no longer maintained, where data stays indexed long after it is needed, and they see this as a lack of data decommissioning. They describe their counts as a lower bound, since they depend on what search engines index.
+
+Cho and Pan~\cite{cho} built WIDAS, a system that assesses information disclosure on websites by combining a crawler, search engine queries and SQL injection checks. On the websites of 30 top universities it found 63,522 exposed e-mail addresses and 82 URLs open to injection. Bekko~\cite{bekko} also uses web crawling to assess the security of websites.
+
+Matic et al.~\cite{matic} take a different angle. Instead of looking for personal data, they classify web pages by whether their topic falls into a GDPR sensitive category, such as health or religion. Their classifier, trained on the Curlie.org directory, separates sensitive from non-sensitive URLs with over 88\% accuracy. Applied to about one billion URLs from Common Crawl, it found more than 155 million sensitive URLs on over 4 million domains.
+
+The search techniques used by these studies, such as site and file type operators, are described in the open source intelligence (OSINT) literature~\cite{bohm, bazzell, hassan}.
+
+\subsection{Automated detection of personal data}
+
+Detection methods range from regular expressions to machine learning. Koli et al.~\cite{koli} propose CHPDA, which combines regular expressions with AI-based named-entity recognition. A match gets a higher score when a related keyword is close to it and when it passes a validation check such as the Luhn algorithm. In their evaluation, regular expressions alone reach a precision of 92.5\% but a recall of only 75.3\%, the AI model alone reaches 84.7\% and 89.2\%, and the hybrid reaches the best F1 score, 91.6\%. Regular expressions are precise, but they miss data written in unusual formats.
+
+Mainetti and Elia~\cite{mainetti} combine natural language processing with a pre-trained BERT model and report an accuracy of over 99\% for detecting personal data in free text. Le et al.~\cite{le} work on clinical de-identification in seventeen languages. Because labelled data is expensive, they generate about one million synthetic clinical documents, check them with thirteen consistency rules, and train a model that reaches a mean F1 of 0.827 on fifteen external benchmarks. Their work shows that synthetic data is an accepted way to build and test detectors when real labelled data is not available.
+
+\subsection{Data persistence and the effect of GDPR}
+
+GDPR gives people the right to have their data erased (Art.~17), but erasing data that was already stored or published is hard. Politou et al.~\cite{politou} show that removing personal data from backups and archives conflicts with retention rules, storage media and indexing services, so old data is often harder to remove than new data. Sivakorn et al.~\cite{sivakorn} see the same problem on the public web, where documents on unmaintained websites stay online for years.
+
+There is little empirical evidence on whether GDPR works. Li et al.~\cite{li} reviewed empirical studies of data protection from 1995 to 2022 and found the evidence modest and scattered. Yuan and Li~\cite{yuan} found that the financial results of EU hospitals offering digital health services dropped after GDPR, which they read as the cost of adapting to the regulation. Neither study checks whether data published before GDPR was later removed.
+
+\subsection{Ethical and legal considerations}
+
+Collecting web data automatically raises ethical and legal questions, especially when the data is about people. Logos et al.~\cite{logos} reviewed 30 Australian cybersecurity studies that used web scrapers and concluded that such tools can be used ethically and legally only with safeguards: avoid collecting personal or sensitive data where possible, do not bypass logins or CAPTCHAs, respect robots.txt, do not overload websites, report only aggregate results, and get ethics approval. Brown et al.~\cite{brown} give similar advice for social science research, including collecting only the minimum data needed, pseudonymisation, rate limiting, and involving the ethics board early. On the legal side, Böhm and Lolagar~\cite{bohm} note that OSINT on systems is mostly lawful, while OSINT focused on individuals involves processing personal data and has an uncertain legal status in the EU.
+
+This study is designed with these concerns in mind. It looks at how institutions publish, not at individuals: nobody is searched for, profiled or identified, and results are reported only as shares per institution type and city size. It follows the safeguards of Logos et al.\ and Brown et al.: only documents reachable without login are used, no access control is bypassed, requests are rate limited, and the personal data found is never stored, since each detector keeps only a yes/no value. It therefore collects less personal data than Sivakorn et al., who stored the identifiers they found. The purpose is protective: finding old documents that should have been removed helps institutions reduce the exposure of the people in them.
+
+\subsection{Comparison with the proposed approach}\label{sec:comparison}
+
+Table~\ref{tab:related} summarises how this study differs from the related work.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Comparison with related work.}
+\label{tab:related}
+\begin{tabular}{p{2.3cm} p{2.8cm} p{3.0cm} p{2.0cm} p{2.0cm}}
+\toprule
+\textbf{Study} & \textbf{Target} & \textbf{Detection} & \textbf{Accuracy reported} & \textbf{Sensitivity grade} \\
+\midrule
+Sivakorn et al.~\cite{sivakorn} & Thai national IDs in documents & Regex, checksum and prefix check & No & No \\
+Cho and Pan~\cite{cho} & University websites & Crawler, regex, injection tests & No & No \\
+Matic et al.~\cite{matic} & Topic of web pages & Text classifier & Accuracy & By topic \\
+Koli et al.~\cite{koli} & PII in files & Regex and AI hybrid & P, R, F1 & No \\
+Mainetti and Elia~\cite{mainetti} & PII in text & NLP and BERT & Accuracy & No \\
+This study & Pre-GDPR documents on Romanian sites & Regex, checksum, keywords & P, R, F1 & Per document \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Similarities.} Like Sivakorn et al.\ and Cho and Pan, this study audits public documents automatically and finds them through a public index of the web; they use search engines, this study uses the Internet Archive. The CNP detector follows the same validation idea as the Thai ID check of Sivakorn et al. Like Matic et al., the study separates sensitive from non-sensitive content according to GDPR, and like Le et al., it uses synthetic data to test detectors when no labelled real data exists.
+
+\paragraph{Differences.} First, the study targets documents published before GDPR, following the observation of Sivakorn et al.\ that exposed data often comes from old websites, which no reviewed study measures directly. Second, it grades each document across several data categories instead of counting one identifier or classifying a page topic. Third, it is count-only: it never stores the personal data it finds. Finally, unlike Sivakorn et al.\ and Cho and Pan, it reports the precision and recall of its detectors.
+
+\paragraph{Expected results.} For the CNP detector we expect a precision close to that of Sivakorn et al., and higher than plain regular expressions in Koli et al.\ (92.5\%), since the checksum and date checks reject numbers that only have the right shape. For the keyword-based detectors we expect the pattern Koli et al.\ report for regular expressions: good precision for fixed formats and lower recall for unusual ones. The health detector should do worse than machine learning methods such as that of Mainetti and Elia, because keywords do not see context. We accept this in exchange for transparency.
+
+\section{Proposed Approach}\label{sec:approach}
+
+\subsection{Formal model}\label{sec:model}
+
+\paragraph{Sites.}
+Let $S$ be the set of audited websites. Each site $s \in S$ has an institution type $t(s) \in T$, where $T = \{\text{school}, \text{town hall}, \text{hospital}, \text{results portal}\}$, and a city size $c(s) \in C$, where $C = \{\text{small}, \text{medium}, \text{large}\}$.
+
+\paragraph{Documents.}
+Let $D$ be the set of documents found for the sites in $S$. Each document $d \in D$ belongs to a site $\sigma(d) \in S$ and has a first-seen date $p(d)$, the date of its first capture in the web archive. A document cannot be captured before it is published, so $p(d) < $ 25 May 2018 means that $d$ certainly existed before GDPR. The pre-GDPR documents are
+\[
+D_{pre} = \{\, d \in D : p(d) < \text{25 May 2018} \,\}.
+\]
+A document is \emph{exposed}, $e(d) = 1$, if it can still be downloaded from the live website without login at the time of measurement, and it is \emph{readable}, $h(d) = 1$, if text can be extracted from it. The exposed, readable pre-GDPR documents are
+\[
+D_{exp} = \{\, d \in D_{pre} : e(d) = 1,\ h(d) = 1 \,\}.
+\]
+
+\paragraph{Data categories.}
+Let $K = \{\text{cnp}, \text{health}, \text{names}, \text{email}, \text{phone}, \text{birthdate}\}$ be the personal data categories, split into sensitive categories $K_S = \{\text{cnp}, \text{health}\}$ and ordinary categories $K_O = K \setminus K_S$. Health data is a special category under GDPR Art.~9, and the CNP is a national identifier with extra protection under Art.~87.
+
+\paragraph{Detectors.}
+For each $k \in K$, a detector $f_k : D \to \{0, 1\}$ returns $1$ if document $d$ contains data of category $k$. Each document is described by $x(d) = (f_k(d))_{k \in K}$.
+
+\paragraph{Label.}
+Each document gets the label
+\[
+L(d) =
+\begin{cases}
+\text{sensitive} & \text{if } \exists\, k \in K_S : f_k(d) = 1, \\
+\text{ordinary} & \text{if } L(d) \neq \text{sensitive and } \exists\, k \in K_O : f_k(d) = 1, \\
+\text{none} & \text{otherwise.}
+\end{cases}
+\]
+
+\paragraph{Measured quantities.}
+RQ1 is answered by the share of sensitive documents among exposed pre-GDPR documents with personal data:
+\[
+\hat{p} = \frac{|\{\, d \in D_{exp} : L(d) = \text{sensitive} \,\}|}{|\{\, d \in D_{exp} : L(d) \neq \text{none} \,\}|}.
+\]
+For RQ3, the same share is computed for each institution type $\tau \in T$, by keeping only documents with $t(\sigma(d)) = \tau$, and for each city size. We also report the share of pre-GDPR documents that are still online, $|\{d \in D_{pre} : e(d) = 1\}| / |D_{pre}|$, and the share of those that are readable.
+
+\paragraph{Assumptions.}
+A document counts once per category, however many times the category appears in it. Only $x(d)$, $L(d)$, $e(d)$, $h(d)$, $p(d)$ and the site attributes are stored. The text and the matched values are discarded right after detection.
+
+\subsection{Detection methods}\label{sec:detectors}
+
+Each category has its own detector. All detectors run locally and return only yes or no. Before matching, the text is lowercased and Romanian diacritics are removed, so ``Boală'' and ``boala'' are treated the same. The names detector is the exception, because it relies on capital letters.
+
+\paragraph{CNP.} The detector finds every sequence of exactly 13 digits that is not part of a longer number and accepts it only if it passes four checks: the first digit is a valid sex and century code, digits 2--7 form a real date, digits 8--9 are a valid county code, and the last digit equals the check digit
+\[
+c = \Big(\sum_{i=1}^{12} d_i w_i\Big) \bmod 11, \qquad c := 1 \text{ if the result is } 10,
+\]
+where $d_i$ is the $i$-th digit and $w = 279146358279$ are the official weights. This is the same idea as the Thai ID validation of Sivakorn et al.~\cite{sivakorn}. A random 13-digit number rarely passes all four checks.
+
+\paragraph{Email.} The detector looks for addresses of the form \texttt{name@domain.ending}, including dots and subdomains such as \texttt{.edu.ro}. It cannot tell a personal address from an institutional one such as \texttt{secretariat@\dots}.
+
+\paragraph{Phone.} The detector looks for Romanian mobile numbers (starting with 07) and landlines (starting with 02 or 03), with or without the prefix \texttt{+40} or \texttt{0040}, and with optional spaces, dots or dashes. Since it only checks the shape of the number, any code with the same shape, such as a registration number, counts as a phone number. It also cannot tell a person's number from an institution's.
+
+\paragraph{Birth date.} Documents contain many dates that are not birth dates. The detector therefore accepts a date in the format \texttt{dd.mm.yyyy} (with dots, slashes or dashes) only if it comes within 40 characters after a keyword such as ``data nașterii'', ``născut'' or the abbreviation ``n.''. Birth dates in a table column without a keyword are missed.
+
+\paragraph{Health.} The detector matches a list of Romanian health terms, such as ``diagnostic'', ``certificat medical'', ``grad de handicap'' and ``CES'' (special educational needs), as whole words. Some terms have a second, non-medical meaning; ``internat'', for example, also means a school dormitory.
+
+\paragraph{Names.} Names have no fixed format, so this detector is a heuristic. It splits the document into entries (lines, or items separated by commas or semicolons) and counts entries with a sequence of the form \textsc{Surname} Given (Given), recognised by capitalisation and allowing hyphenated names. Matches that contain institutional words such as ``Școala'' or ``Spitalul'' are dropped. A document counts as containing names only if at least three entries match, since a list of people is a real exposure while a single name may just be a signature.
+
+\subsection{Collection pipeline}\label{sec:pipeline}
+
+The real documents are collected in four steps.
+
+\paragraph{Discovery.} For each site, the CDX interface of the Internet Archive is asked for all PDF files on the domain that were captured before 25 May 2018. Each URL is kept once, with the date of its first capture as $p(d)$.
+
+\paragraph{Sampling.} Documents are drawn at random from each site in two rounds. The first round takes up to 50 documents per site. The second round makes a new random draw of up to 200 documents per site and skips those already checked. Capping each site keeps the number of requests per site small and stops the largest sites from dominating the results.
+
+\paragraph{Live check and detection.} Each sampled document is requested once from the live website, with a two-second pause between requests. If the request fails or the answer is not a PDF, $e(d) = 0$. Otherwise the text is extracted in memory; if fewer than 50 characters can be read, the file is probably a scan and $h(d) = 0$. Readable documents go through the six detectors. The file is never written to disk.
+
+\paragraph{Manual check.} Three sets of documents are checked by hand to measure the detectors on real data. The first is a random sample of 50 readable documents from the first round, which gives precision and recall. Because this sample contains few positive cases, a second, \emph{targeted} sample of 26 documents is added: 15 that the auditor marked sensitive and 11 whose link suggests a list of people (results, admissions, olympiads, contests). This sample only gives precision. Third, every document flagged with a CNP is opened to confirm it. In all three sets the labeller does not see the detector output, e-mail addresses and phone numbers count only when they belong to a person and not to the institution, and names count only when at least three people are listed. The labelling is done locally, and the documents are not shared with any external service.
+
+\subsection{Experiments}\label{sec:experiments}
+
+\paragraph{E1: Detector validation (RQ2).} The detectors are compared with the known answers on the synthetic dataset and with the manual labels on real documents. The same is done for the document-level decision of whether a document is sensitive.
+
+\paragraph{E2: Hypothesis test (RQ1).} The share $\hat{p}$ is computed with a 95\% confidence interval. The hypothesis is supported if the lower bound is above $\theta = 10\%$. If institutions had reviewed their old publications when GDPR started to apply, the share of exposed pre-GDPR documents with sensitive data would be close to zero. A share of at least 10\% would mean that this review is missing in general, not that a few documents were overlooked. The threshold was fixed before the real data was collected.
+
+\paragraph{E3: Group comparisons (RQ3).} The share is computed for each institution type and city size, again with 95\% intervals. These comparisons are descriptive: a difference is reported only when the intervals do not overlap, and no causal claims are made.
+
+\subsection{Metrics}\label{sec:metrics}
+
+Comparing a detector with the correct answer gives, for each document, a true positive (TP), false positive (FP), false negative (FN) or true negative. From these counts:
+\[
+P = \frac{TP}{TP + FP}, \qquad R = \frac{TP}{TP + FN}, \qquad F_1 = \frac{2PR}{P + R}.
+\]
+Precision $P$ is the share of detections that are correct, and recall $R$ is the share of real cases that are found. A metric is not defined when its denominator is 0. Precision matters most here: a false positive inflates the measured exposure, while a false negative only makes the estimate more conservative.
+
+Confidence intervals for shares use the Wilson score method~\cite{wilson}. For a share $\hat{p}$ over $n$ documents and $z = 1.96$:
+\[
+\frac{\hat{p} + \dfrac{z^2}{2n} \pm z\sqrt{\dfrac{\hat{p}(1-\hat{p})}{n} + \dfrac{z^2}{4n^2}}}{1 + \dfrac{z^2}{n}}.
+\]
+Unlike the simpler normal approximation $\hat{p} \pm z\sqrt{\hat{p}(1-\hat{p})/n}$, it stays reliable for small groups and for shares close to 0 or 1~\cite{agresti}.
+
+\subsection{Tools}\label{sec:tools}
+
+The implementation is written in Python 3.12 with the standard library and one extra package, \texttt{pypdf}. Table~\ref{tab:tools} lists the main choices and the alternatives considered.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Tools used and alternatives considered.}
+\label{tab:tools}
+\begin{tabular}{p{2.6cm} p{3.0cm} p{7.0cm}}
+\toprule
+\textbf{Choice} & \textbf{Alternatives} & \textbf{Reason} \\
+\midrule
+Internet Archive CDX & Search engines, own crawler & Gives the first-capture date of each file, which is needed to tell pre-GDPR documents apart, and does not load the institutions' servers during discovery. Search engines limit automated queries. \\
+Regular expressions & spaCy NER, Microsoft Presidio & CNPs, phone numbers, e-mails and dates have fixed formats, and the CNP can also be checked with its checksum. NER models need Romanian training data and are harder to explain. \\
+Keyword list for health & Text classifier (as in~\cite{matic}) & A classifier needs labelled Romanian documents, which do not exist here. A keyword list is transparent and its errors are easy to inspect. \\
+\texttt{pypdf} & OCR (e.g.\ Tesseract) & Reads the text layer of PDFs in pure Python. Scanned documents are counted as unreadable instead of being read with OCR. \\
+Own synthetic generator & Faker & Needs Romanian formats (valid and invalid CNPs, Romanian phone prefixes, institution types). A fixed seed makes it reproducible. \\
+Wilson interval & Normal (Wald) interval & The Wald interval is unreliable for small samples and shares near 0 or 1~\cite{agresti}. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experimental Validation}\label{sec:validation}
+
+\subsection{Synthetic data}\label{sec:synthetic}
+
+\paragraph{Dataset.} The synthetic dataset has 200 documents: four institution types, five sites per type and ten documents per site. Each site gets a random city size and each document a date between 2010 and 2024; 110 documents are dated before 25 May 2018. A document starts with a header typical for its type, such as a class list or a patient list, followed by 3 to 8 rows about people. Each category is inserted with a probability that depends on the institution type; for example, health data appears in 80\% of hospital documents and 5\% of results portal documents. All values are invented: names come from a fixed list, CNPs have a valid check digit, e-mails use the \texttt{example.ro} domain, and phone numbers follow the Romanian mobile format.
+
+To test the detectors in both directions, two kinds of difficult cases were added. About 25\% of the documents use formats the detectors are not designed for: names with initials (\texttt{POPESCU I.}), birth dates without a keyword, and health conditions not in the keyword list. Documents may also contain decoys that look like personal data but are not: 13-digit numbers with a wrong check digit, invoice numbers, registration numbers shaped like phone numbers, ``internat'' meaning a dormitory, health words in a public information campaign, street names, and institutional e-mail addresses. The generator records what it inserted, which gives the correct answer for every document. According to it, 98 documents contain sensitive data, 95 only ordinary data, and 7 none. The code is covered by 131 unit tests, and the synthetic case study is reproduced with three commands.
+
+\paragraph{Detector results (E1).} Table~\ref{tab:detectors} shows the results.
+
+\begin{table}[h]
+\centering
+\caption{Detector results on the synthetic dataset (E1).}
+\label{tab:detectors}
+\begin{tabular}{lrrrrrr}
+\toprule
+Category & TP & FP & FN & Precision & Recall & F1 \\
+\midrule
+CNP       & 57  & 0  & 0  & 1.000 & 1.000 & 1.000 \\
+Health    & 54  & 35 & 12 & 0.607 & 0.818 & 0.697 \\
+Names     & 126 & 5  & 32 & 0.962 & 0.797 & 0.872 \\
+E-mail    & 29  & 28 & 0  & 0.509 & 1.000 & 0.674 \\
+Phone     & 44  & 62 & 0  & 0.415 & 1.000 & 0.587 \\
+Birthdate & 63  & 0  & 15 & 1.000 & 0.808 & 0.894 \\
+\midrule
+Sensitive label & 91 & 28 & 7 & 0.765 & 0.929 & 0.839 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The CNP detector made no errors: every invalid CNP was rejected by the checksum and county check. The health detector is the weakest. Its 35 false positives come from ``internat'' and from ``boli'' in a health campaign, and its 12 false negatives from conditions that are not in the list. The phone and e-mail detectors found every real contact but also flagged registration numbers and institutional addresses. These are ordinary categories, so they do not change whether a document is sensitive. The names and birth date detectors are precise but missed the harder formats, which makes the results more conservative rather than inflating them, the same pattern Koli et al.~\cite{koli} report for regular expressions. Overall, the sensitive label has a precision of 0.765 and a recall of 0.929, so about one in four documents labelled sensitive is a false alarm, almost all because of the health detector.
+
+\paragraph{Sensitive share (E2, E3).} Table~\ref{tab:share} compares the measured share with the true one.
+
+\begin{table}[h]
+\centering
+\caption{Sensitive share among pre-GDPR synthetic documents with personal data.}
+\label{tab:share}
+\begin{tabular}{lrrrr}
+\toprule
+ & Sensitive & With personal data & Share & 95\% CI \\
+\midrule
+Measured & 62 & 108 & 57.4\% & 48.0\% -- 66.3\% \\
+True     & 48 & 106 & 45.3\% & 36.1\% -- 54.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The measured share is 12 percentage points above the true share. This comes directly from the false positives of the health detector, and it is the reason precision matters most in this study. By institution type, hospitals have the highest measured share (90.9\%) and town halls the lowest (37.9\%), as expected from the probabilities used by the generator. The intervals of the city-size groups overlap almost completely. These shares follow from the generator's settings and say nothing about real websites; the purpose of this experiment is to check the pipeline and to see how detection errors affect the result.
+
+\subsection{Real data}\label{sec:real}
+
+\paragraph{Sites.} We audited 48 websites in five Romanian cities: Cluj-Napoca and Bucharest (large, over 200,000 inhabitants) and Alba Iulia, Zalău and Baia Mare (medium, 50,000 to 200,000). In each city we chose well-known high schools and national colleges, the town hall (in Bucharest also four sector town halls), the main hospitals, and the county school inspectorate, which publishes exam and olympiad results. Only sites with PDF files captured by the Internet Archive before 25 May 2018 were kept. This gave 22 schools, 9 town halls, 13 hospitals and 4 results portals. Alba Iulia contributes only two schools and no results portal, because the other candidate sites had no archived pre-GDPR files. No small city is included, so city size compares only medium and large cities.
+
+\paragraph{Collection.} The Internet Archive listed 60,094 distinct PDF files first captured on the 48 sites before 25 May 2018. The two sampling rounds selected 4,867 of them, which were checked on the live websites on 16 December 2026.
+
+\paragraph{Coverage.} Table~\ref{tab:coverage} shows how many of the checked documents are still online, how many of those are readable, and how many of the readable ones the detectors flagged as containing personal data.
+
+\begin{table}[h]
+\centering
+\caption{Coverage of the real pre-GDPR sample.}
+\label{tab:coverage}
+\begin{tabular}{lrrrr}
+\toprule
+Step & Count & Out of & Share & 95\% CI \\
+\midrule
+Still online           & 1,335 & 4,867 & 27.4\% & 26.2\% -- 28.7\% \\
+Text could be read     & 571   & 1,335 & 42.8\% & 40.1\% -- 45.4\% \\
+Flagged with personal data & 461 & 571 & 80.7\% & 77.3\% -- 83.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+About one in four pre-GDPR documents can still be downloaded, more than eight years after GDPR started to apply. The share differs strongly between institution types: 47.6\% of the checked town hall documents are still online (952 of 1,999, CI 45.4--49.8\%), 33.8\% of school documents (282 of 835, CI 30.6--37.0\%), 7.2\% of hospital documents (79 of 1,100, CI 5.8--8.9\%) and 2.4\% of results portal documents (22 of 933, CI 1.6--3.5\%). Large cities keep slightly more online than medium ones (28.7\% against 24.3\%, with intervals that do not overlap). More than half of the documents still online have no text layer and are probably scans.
+
+\paragraph{Categories found.} Among the 571 readable documents, the detectors flagged names in 402 (70.4\%), e-mail addresses in 119 (20.8\%), health terms in 101 (17.7\%), phone numbers in 105 (18.4\%), birth dates in 13 (2.3\%) and a CNP in 1 (0.2\%).
+
+\paragraph{Detector check on real data (E1).} Table~\ref{tab:realcheck} compares the detectors with the manual labels. In the random sample of 50 documents, no document contained a CNP or health data, so precision is reported only where the detector flagged something.
+
+\begin{table}[h]
+\centering
+\caption{Detector check on manually labelled real documents (E1).}
+\label{tab:realcheck}
+\begin{tabular}{lrrrrr}
+\toprule
+ & \multicolumn{3}{c}{Random sample (50)} & \multicolumn{2}{c}{Targeted sample (26)} \\
+Category & TP / FP / FN & Precision & Recall & TP / FP & Precision \\
+\midrule
+CNP       & 0 / 0 / 0  & --    & --    & 0 / 0  & --    \\
+Health    & 0 / 9 / 0  & 0.000 & --    & 0 / 15 & 0.000 \\
+Names     & 6 / 25 / 0 & 0.194 & 1.000 & 7 / 11 & 0.389 \\
+E-mail    & 1 / 8 / 0  & 0.111 & 1.000 & 0 / 4  & 0.000 \\
+Phone     & 1 / 8 / 0  & 0.111 & 1.000 & 0 / 7  & 0.000 \\
+Birthdate & 0 / 2 / 0  & 0.000 & --    & 0 / 2  & 0.000 \\
+\midrule
+Sensitive label & 0 / 9 / 0 & 0.000 & -- & 0 / 15 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Across both samples, none of the 24 documents flagged with health terms contained health data about a person (precision 0, 95\% CI 0--13.8\%). The false alarms were general texts, such as an article on computer use and health, staff schedules listing doctors' specialties, and forms. The names detector found every list of people in the random sample, but most of its detections were forms and tables without a real list of people (precision 0.19), and in the targeted sample it missed two lists, one of them written with the father's initial. The e-mail and phone detectors mostly found institutional contacts, which were not counted as personal data. The single document flagged with a CNP was opened and confirmed: it contained a real CNP.
+
+\paragraph{Sensitive share (E2, E3).} Table~\ref{tab:realshare} shows the share of documents the auditor labelled sensitive among the exposed, readable documents flagged with personal data. Of the 102 sensitive labels, 101 come from the health detector and 1 from the CNP detector.
+
+\begin{table}[h]
+\centering
+\caption{Share labelled sensitive by the auditor, real pre-GDPR documents still online.}
+\label{tab:realshare}
+\begin{tabular}{lrrrr}
+\toprule
+Group & Sensitive & With personal data & Share & 95\% CI \\
+\midrule
+All            & 102 & 461 & 22.1\% & 18.6\% -- 26.1\% \\
+\midrule
+Hospital       & 33  & 40  & 82.5\% & 68.0\% -- 91.3\% \\
+Town hall      & 51  & 246 & 20.7\% & 16.1\% -- 26.2\% \\
+School         & 18  & 167 & 10.8\% & 6.9\% -- 16.4\% \\
+Results portal & 0   & 8   & 0.0\%  & 0.0\% -- 32.4\% \\
+\midrule
+Large city     & 61  & 269 & 22.7\% & 18.1\% -- 28.0\% \\
+Medium city    & 41  & 192 & 21.4\% & 16.1\% -- 27.7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Discussion}\label{sec:results}
+
+\paragraph{RQ1.} Taken at face value, the auditor's share of sensitive documents is 22.1\%, with a lower bound of 18.6\%, which is above the threshold of 10\%. This result does not hold up under manual checking. Almost all sensitive labels come from the health detector, and none of the 24 health detections that were checked was correct. If the health detector's precision were at the upper end of its interval (13.8\%), at most about 14 of the 101 health detections would be real, which together with the confirmed CNP gives a sensitive share of about 3\% or less. On the evidence that could be confirmed, the hypothesis is therefore \emph{not supported}: sensitive data in pre-GDPR documents that are still online appears to be rare. It is not absent, however. A real CNP was confirmed in a town hall document, and an informal search outside the sample found further public documents with CNPs, on a school website and on the website of a national association.
+
+The first finding of the study is not about sensitive data but about cleanup. More than a quarter of the pre-GDPR documents are still online, and on town hall websites almost half of them are. Most of those that can be read still contain ordinary personal data, such as lists of students with their results, lists of people who applied for building permits together with their addresses, and the names and contact details of members of a school's student council. None of this is sensitive in the sense of GDPR Art.~9, but it is personal data that was published for a short-term purpose and was never removed.
+
+\paragraph{RQ2.} The detectors that check structure worked: the CNP detector was exact on synthetic data and its only real detection was correct. The keyword and pattern detectors did much worse on real documents than on synthetic ones. The health detector dropped from a precision of 0.61 to 0, and the names detector from 0.96 to 0.19. Real documents contain many more forms, tables and general texts than the synthetic ones, and a keyword or a capitalised word does not show whether a document is about a specific person. This confirms the expectation from Koli et al.~\cite{koli} that structural validation makes detection precise, but it also shows that synthetic evaluation can greatly overestimate keyword detectors. The automated sensitive share is therefore much higher than what the manual check supports.
+
+\paragraph{RQ3.} By the auditor's labels, hospitals have the highest sensitive share (82.5\%) and schools the lowest (10.8\%), and their intervals do not overlap. Since the health detector was never correct in the checked documents, this difference most likely reflects how often hospital documents use medical words rather than how often they expose patients. There is no difference between large and medium cities. The difference that does hold is in how many old documents are still online: town halls and schools keep far more of them than hospitals and results portals, and the intervals do not overlap.
+
+\paragraph{Comparison with related work.} Sivakorn et al.~\cite{sivakorn} found that much of the exposed Thai ID data came from old, unmaintained websites. This study confirms the persistence of old documents in a different country and with a different method: a quarter of the documents published before GDPR are still online. Unlike in Thailand, however, national identification numbers were very rare in the readable Romanian documents (1 in 571). Two differences in method may explain part of this: Sivakorn et al.\ found most IDs in spreadsheets and used OCR for scans, while this study analysed only PDF files with a text layer.
+
+\paragraph{Threats to validity.}
+\begin{itemize}
+  \item \textbf{Synthetic data.} The synthetic documents were designed together with the detectors, and the real-data check shows that the synthetic results were far too optimistic for the keyword detectors.
+  \item \textbf{Keywords without context.} The health detector cannot tell a medical meaning from another one, and it was wrong in every checked case.
+  \item \textbf{Formats not covered.} Names with initials, birth dates without a keyword, conditions not in the list, and addresses are missed, so ordinary exposure is underestimated.
+  \item \textbf{Document level.} The audit records whether a category appears in a document, not how many people are affected.
+  \item \textbf{Scanned documents and file types.} More than half of the documents still online have no text layer and were not analysed, and spreadsheets were not collected. These are the likeliest places for CNPs, so the CNP results are a lower bound.
+  \item \textbf{Dates.} The first-capture date is later than the real publication date. Documents published before GDPR but first captured after it are missed.
+  \item \textbf{Manual labels.} All labels were made by one person, so no agreement between labellers could be measured, and the samples are small: the precision estimates have wide intervals.
+  \item \textbf{Site selection.} Only files the Internet Archive captured can be found, and the sites were chosen by hand, not at random, so the results describe these sites rather than all Romanian institutions. No small towns are included.
+  \item \textbf{CNP recall.} The recall of the CNP detector on real documents could not be measured, because the random sample contained no CNPs. A CNP split by text extraction, for example by a space inside a table cell, is not matched, so some CNPs in readable documents may have been missed.
+\end{itemize}
+
+\section{Conclusions}\label{sec:conclusion}
+This article proposed a count-only audit of personal data in documents that Romanian institutions published before GDPR and that are still online. It combines discovery through the Internet Archive, a live check, six explainable detectors and a per-document sensitivity grade, and it never keeps a copy of the data it finds.
+
+The main finding is that old publications are often never cleaned up. More than a quarter of the 4,867 checked pre-GDPR documents are still online, and on town hall websites almost half. Most of the readable ones still contain personal data that was published for a short-term purpose, such as lists of students, contact details of minors, and names and addresses of private citizens. This goes against the storage limitation principle of GDPR, even when the data is not in a special category.
+
+The second finding concerns the detectors. The CNP detector, which validates the structure of the number, was exact on synthetic data and its only real detection was correct. The keyword-based detectors worked on synthetic data but not on real documents: almost all of the 102 documents labelled sensitive were flagged by the health detector, and none of the health detections checked by hand was correct. Confirmed sensitive data was therefore rare, although not absent. Detectors of this kind need to be checked on real documents, not only on synthetic ones, before their output is used as a measurement.
+
+Future work includes replacing the health keyword list with a context-aware model such as that of Mainetti and Elia~\cite{mainetti}, adding OCR for scanned documents and collecting spreadsheets, adding an address detector, including small towns and more sites per type, using more than one labeller, and repeating the measurement over time to see whether institutions remove old documents.
+
+\begin{thebibliography}{99}
+
+\bibitem{sivakorn}
+S. Sivakorn, S. Malaivongs, and N. Rujiratanapat, ``Analysis of Personal Data Exposure in Thailand,'' \emph{International Journal of Information Security}, 2026. \url{https://link.springer.com/article/10.1007/s10207-026-01270-w}
+
+\bibitem{matic}
+S. Matic, C. Iordanou, G. Smaragdakis, and N. Laoutaris, ``Identifying Sensitive URLs at Web-Scale,'' in \emph{Proc. ACM Internet Measurement Conference (IMC)}, 2020. \url{https://dl.acm.org/doi/abs/10.1145/3419394.3423653}
+
+\bibitem{cho}
+Y.-C. Cho and J.-Y. Pan, ``Design and Implementation of Website Information Disclosure Assessment System,'' \emph{PLOS ONE}, vol. 10, no. 3, e0117180, 2015. \url{https://doi.org/10.1371/journal.pone.0117180}
+
+\bibitem{bekko}
+V. F. Bekko, ``Use of Web Crawling as a Technique to Determine Online Security of Websites,'' M.Sc. thesis, Strathmore University, 2024.
+
+\bibitem{koli}
+L. Koli, S. Kalra, and K. Singh, ``Decoding Complexity: Intelligent Pattern Exploration with CHPDA (Context-Aware Hybrid Pattern Detection Algorithm),'' arXiv:2502.07815, 2025. \url{https://arxiv.org/abs/2502.07815}
+
+\bibitem{mainetti}
+L. Mainetti and A. Elia, ``Detecting Personally Identifiable Information Through Natural Language Processing: A Step Forward,'' \emph{Applied System Innovation}, vol. 8, no. 2, art. 55, 2025. \url{https://doi.org/10.3390/asi8020055}
+
+\bibitem{le}
+L. U. Le, H. D. Tri, C. Hoang, and H. H. Ha, ``Meddies-PII: A Multilingual Framework for Personally Identifiable Information Extraction in Clinical De-identification,'' arXiv:2609.12544, 2026. \url{https://arxiv.org/abs/2609.12544}
+
+\bibitem{bazzell}
+M. Bazzell, \emph{Open Source Intelligence Techniques: Resources for Searching and Analyzing Online Information}, 9th ed. IntelTechniques, 2022.
+
+\bibitem{hassan}
+N. A. Hassan and R. Hijazi, \emph{Open Source Intelligence Methods and Tools: A Practical Guide to Online Intelligence}. Apress, 2018. \url{https://doi.org/10.1007/978-1-4842-3213-2}
+
+\bibitem{politou}
+E. Politou, A. Michota, E. Alepis, M. Pocs, and C. Patsakis, ``Backups and the right to be forgotten in the GDPR: An uneasy relationship,'' \emph{Computer Law \& Security Review}, vol. 34, no. 6, pp. 1247--1257, 2018. \url{https://doi.org/10.1016/j.clsr.2018.08.006}
+
+\bibitem{li}
+W. Li, Z. Li, W. Li, Y. Zhang, and A. Li, ``Mapping the Empirical Evidence of the GDPR's (In-)Effectiveness: A Systematic Review,'' arXiv:2310.16735, 2023. \url{https://arxiv.org/abs/2310.16735}
+
+\bibitem{yuan}
+B. Yuan and J. Li, ``The Policy Effect of the GDPR on the Digital Public Health Sector in the EU: An Empirical Investigation,'' \emph{Int. J. Environmental Research and Public Health}, 2019. \url{https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6466053/}
+
+\bibitem{logos}
+K. Logos, R. Brewer, C. Langos, and B. Westlake, ``Establishing a framework for the ethical and legal use of web scrapers by cybercrime and cybersecurity researchers,'' \emph{International Journal of Law and Information Technology}, vol. 31, no. 3, pp. 186--212, 2023. \url{https://doi.org/10.1093/ijlit/eaad023}
+
+\bibitem{brown}
+M. A. Brown, A. Gruen, G. Maldoff, S. Messing, Z. Sanderson, and M. Zimmer, ``Web Scraping for Research: Legal, Ethical, Institutional, and Scientific Considerations,'' arXiv:2410.23432, 2024. \url{https://arxiv.org/abs/2410.23432}
+
+\bibitem{bohm}
+I. B\"ohm and S. Lolagar, ``Open source intelligence: Introduction, legal, and ethical considerations,'' \emph{International Cybersecurity Law Review}, vol. 2, pp. 317--337, 2021. \url{https://doi.org/10.1365/s43439-021-00042-7}
+
+\bibitem{wilson}
+E. B. Wilson, ``Probable inference, the law of succession, and statistical inference,'' \emph{Journal of the American Statistical Association}, vol. 22, no. 158, pp. 209--212, 1927.
+
+\bibitem{agresti}
+A. Agresti and B. A. Coull, ``Approximate is better than `exact' for interval estimation of binomial proportions,'' \emph{The American Statistician}, vol. 52, no. 2, pp. 119--126, 1998.
+
+\end{thebibliography}
+
+\end{document}
